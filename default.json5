@@ -22,6 +22,11 @@
       matchManagers: ['github-actions'],
       addLabels: ['github-actions']
     },
+    // Gradle（Gradle Wrapper を含む）
+    {
+      matchManagers: ['gradle', 'gradle-wrapper'],
+      addLabels: ['gradle']
+    },
     // mise
     {
       matchManagers: ['mise'],

@@ -27,12 +27,39 @@ on:
       - unlabeled
 
 # 途中キャンセルでラベルが中途半端に残るのを防ぐため、PR ごとにキャンセルせずに順番に実行する
+# 待機できる実行はグループごとに 1 つだけで、後から来た実行が待機中の実行をキャンセルする
+# 処理しないラベルのイベント（条件は prepare ジョブの if と同じ）は実行ごとに別のグループにし、待機中のレビューをキャンセルさせない
 concurrency:
-  group: deps-ai-review-${{ github.event.pull_request.number }}
+  group: >-
+    deps-ai-review-${{ github.event.pull_request.number }}${{
+      (
+        (github.event.action == 'labeled' &&
+          !(github.event.label.name == 'deps-ai-review:pending' && github.event.sender.login == 'renovate[bot]') &&
+          !contains(fromJSON('["deps-ai-review:retry", "deps-ai-review:pass", "deps-ai-review:manual-merge"]'), github.event.label.name)) ||
+        (github.event.action == 'unlabeled' && github.event.label.name != 'deps-ai-review:manual-merge')
+      ) && format('-ignored-{0}', github.run_id) || ''
+    }}
   cancel-in-progress: false
 
 jobs:
   prepare:
+    # 処理しないイベントではジョブを起動しない（review・finalize も連動してスキップされ、課金されない）
+    # prepare アクション内の判定（lib.cjs の isRelevantEvent・isTarget）と同じ条件をジョブの if で先に絞る
+    # - Renovate が作った、同じリポジトリのブランチからの PR だけ
+    # - labeled: Renovate が付けた pending、または retry / pass / manual-merge の付与だけ
+    # - unlabeled: manual-merge の削除だけ
+    # - それ以外（opened・reopened・synchronize）はすべて対象
+    if: |-
+      github.event.pull_request.user.login == 'renovate[bot]' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (
+        (github.event.action != 'labeled' && github.event.action != 'unlabeled') ||
+        (github.event.action == 'labeled' && (
+          (github.event.label.name == 'deps-ai-review:pending' && github.event.sender.login == 'renovate[bot]') ||
+          contains(fromJSON('["deps-ai-review:retry", "deps-ai-review:pass", "deps-ai-review:manual-merge"]'), github.event.label.name)
+        )) ||
+        (github.event.action == 'unlabeled' && github.event.label.name == 'deps-ai-review:manual-merge')
+      )
     runs-on: ubuntu-slim
     timeout-minutes: 10
     permissions:
